@@ -25,3 +25,7 @@
 [credential "https://gist.github.com"]
 	helper = 
 	helper = !gh auth git-credential
+[includeIf "gitdir:~/Projects/automata-tech/"]
+	path = ~/.config/git/work
+[includeIf "gitdir:~/Projects/paullj/"]
+	path = ~/.config/git/personal
