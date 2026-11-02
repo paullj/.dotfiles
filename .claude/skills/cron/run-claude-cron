@@ -1,0 +1,90 @@
+#!/bin/bash
+# Run one Claude Code skill with nobody watching. The reply goes to the log.
+# If SCHEDULE_OUTPUT is set, the reply is also appended to that file under a
+# "## YYYY-MM-DD HH:MM" heading.
+#
+# Run by the launchd agents that cron.sh writes. Each one sets:
+#   SCHEDULE_NAME    the schedule's name, for the log
+#   SCHEDULE_SKILL   slash command, e.g. /standup
+#   SCHEDULE_ARGS    arguments for the skill (may be empty)
+#   SCHEDULE_OUTPUT  file the reply is appended to (may be empty)
+
+set -uo pipefail
+
+: "${SCHEDULE_NAME:?SCHEDULE_NAME is not set}"
+: "${SCHEDULE_SKILL:?SCHEDULE_SKILL is not set}"
+SCHEDULE_ARGS="${SCHEDULE_ARGS:-}"
+SCHEDULE_OUTPUT="${SCHEDULE_OUTPUT:-}"
+
+if ! command -v claude >/dev/null 2>&1; then
+    echo "error: claude not found on PATH ($PATH)" >&2
+    exit 127
+fi
+
+# A long-lived token from `claude setup-token`, if there is one. Without it,
+# the job uses your interactive OAuth login, which can expire while nobody is
+# there to refresh it (for example when the Mac has just woken up).
+TOKEN_FILE="$HOME/.config/claude-cron/oauth-token"
+if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -s "$TOKEN_FILE" ]; then
+    CLAUDE_CODE_OAUTH_TOKEN="$(tr -d '[:space:]' <"$TOKEN_FILE")"
+    export CLAUDE_CODE_OAUTH_TOKEN
+fi
+
+# Run from $HOME: it is not a git repo, so git commands a skill runs resolve
+# your global identity rather than a repo-local override.
+cd "$HOME" || exit 1
+
+prompt="$SCHEDULE_SKILL${SCHEDULE_ARGS:+ $SCHEDULE_ARGS}"
+reply="$(mktemp)"
+trap 'rm -f "$reply"' EXIT
+
+echo "=== $(date '+%F %T') [$SCHEDULE_NAME] $prompt${SCHEDULE_OUTPUT:+ -> $SCHEDULE_OUTPUT} ==="
+
+# Permissions:
+#   * dontAsk denies every call that is not pre-approved. Without it, a user
+#     whose settings use `defaultMode: auto` lets auto mode approve any command.
+#   * No tool is added here. The scheduled skill still loads, and its own
+#     allowed-tools frontmatter grants what it needs. Do not add "Skill": that
+#     lets the run load any other skill, and that skill's allowed-tools (some
+#     list bare Bash) then apply for the rest of the run. Allow rules in your
+#     own settings still apply.
+#   * No MCP servers. A server that prompts (for example a 1Password unlock)
+#     would hang the job with nobody there. --strict-mcp-config makes the empty
+#     --mcp-config authoritative.
+claude -p "$prompt" \
+    --append-system-prompt "This run is scheduled and nobody is watching it. Your final reply is logged exactly as you write it. Reply with only the result: no preamble, no notes about this run, and no questions. Run each shell command by itself; do not join commands with ; or && or |, because the permission rules match single commands only. If a tool call is refused, try it again as one simple command before you give up." \
+    --mcp-config '{"mcpServers":{}}' \
+    --strict-mcp-config \
+    --permission-mode dontAsk \
+    </dev/null >"$reply"
+status=$?
+
+cat "$reply"
+
+if [ "$status" -ne 0 ]; then
+    echo "error: claude exited $status; nothing appended"
+    echo "=== $(date '+%F %T') [$SCHEDULE_NAME] exit $status ==="
+    exit "$status"
+fi
+
+if ! grep -q '[^[:space:]]' "$reply"; then
+    echo "error: claude returned an empty reply; nothing appended"
+    echo "=== $(date '+%F %T') [$SCHEDULE_NAME] exit 1 ==="
+    exit 1
+fi
+
+if [ -n "$SCHEDULE_OUTPUT" ]; then
+    mkdir -p "$(dirname "$SCHEDULE_OUTPUT")" || exit 1
+    separator=""
+    if [ -s "$SCHEDULE_OUTPUT" ]; then separator=$'\n'; fi  # one blank line between entries
+    {
+        printf '%s' "$separator"
+        printf '## %s\n\n' "$(date '+%F %H:%M')"
+        cat "$reply"
+        # End the entry with a newline, so the next heading starts on its own line.
+        if [ -n "$(tail -c 1 "$reply")" ]; then printf '\n'; fi
+    } >>"$SCHEDULE_OUTPUT" || { echo "error: could not append to $SCHEDULE_OUTPUT"; exit 1; }
+    echo "appended $(wc -c <"$reply" | tr -d ' ') bytes to $SCHEDULE_OUTPUT"
+fi
+
+echo "=== $(date '+%F %T') [$SCHEDULE_NAME] exit 0 ==="

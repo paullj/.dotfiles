@@ -10,3 +10,7 @@
 
 # Machine-specific config
 *.local
+.claude/settings.local.json
+
+# Python caches
+__pycache__/

@@ -1,0 +1,26 @@
+# Profiles for the /standup skill. See ~/.claude/skills/standup/SKILL.md.
+default_profile = "work"
+
+[profiles.work]
+roots = ["~/Projects/automata-tech"]
+authors = ["paul@automata.tech", "8403295+paullj@users.noreply.github.com"]
+github = true
+github_owners = ["automata-tech"]
+trackers = ["jira"]
+
+[profiles.work.output]
+type = "obsidian"
+vault = "~/Projects/paullj/notes"
+heading = "### Standup"
+
+[profiles.personal]
+roots = ["~/Projects/paullj"]
+exclude = ["~/Projects/paullj/notes"]
+authors = ["8403295+paullj@users.noreply.github.com", "paullj1998@gmail.com"]
+github = true
+github_owners = ["paullj"]
+
+[profiles.personal.output]
+type = "obsidian"
+vault = "~/Projects/paullj/notes"
+heading = "### Standup (personal)"

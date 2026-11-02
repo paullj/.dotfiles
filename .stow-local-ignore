@@ -7,7 +7,7 @@
 ^/COPYING
 
 # Repo-only files
-^/\.claude
+^/\.claude/settings\.local\.json
 ^/Brewfile
 ^/\.stow-local-ignore
 \.DS_Store
